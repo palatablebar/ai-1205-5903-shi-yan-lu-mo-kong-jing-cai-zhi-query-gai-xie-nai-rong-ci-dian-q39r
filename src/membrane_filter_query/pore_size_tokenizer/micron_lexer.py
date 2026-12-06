@@ -68,6 +68,25 @@ NANOMETER_PORE_RE = re.compile(
 MESH_RE = re.compile(r"(?<!\d)(\d{2,4})\s*(目|mesh)", re.IGNORECASE)
 DIAMETER_MM_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)\s*(mm|毫米)", re.IGNORECASE)
 
+# Chemical morphemes hinting an unregistered reagent (e.g. 氯仿/醋酐/柠檬酸/吡啶).
+# Only tokens carrying these suffixes are treated as suspected reagents, so generic
+# laboratory wording (滤膜/针头滤器/除菌/缓冲液…) never triggers the reagent pathway.
+SUSPECTED_REAGENT_SUFFIX_CHARS: frozenset[str] = frozenset(
+    "醇酮酯腈醚胺烷烯炔苯酚醛酸碱盐仿砜喃啶酐"
+)
+CJK_RUN_RE = re.compile(r"[一-鿿]+")
+ASCII_TOKEN_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+
+# ASCII tokens that look chemical but are units, methods, or device wording.
+NON_REAGENT_ASCII_STOPLIST: frozenset[str] = frozenset(
+    {
+        "ml", "ul", "l", "g", "mg", "ug", "kg", "mm", "um", "nm", "cm", "dm", "m",
+        "mesh", "min", "sec", "rpm", "hplc", "gc", "lc", "ms", "uv", "od", "id",
+        "pcs", "syringe", "filter", "filters", "membrane", "sterile", "hydrophilic",
+        "hydrophobic", "unknown", "solvent", "solvents", "reagent",
+    }
+)
+
 
 def _fold_char(ch: str) -> tuple[str, bool, bool, bool]:
     """Fold one raw character into ASCII-normalized lowercase while flagging anomalies."""
@@ -230,6 +249,57 @@ class MicronLexer:
                 start = end
         return hits
 
+    def _find_suspected_reagents(
+        self,
+        norm_text: str,
+        occupied_ranges: list[tuple[int, int]],
+    ) -> list[tuple[int, int, str]]:
+        """Detect dictionary-missing reagent-like tokens in unclaimed text regions.
+
+        Only tokens with chemical morphology (CJK reagent morphemes or reagent-like
+        ASCII codes) are flagged; generic words are never forced into the reagent
+        pathway, and recognized spans (pore/polymer/solvent/device) are skipped.
+        """
+
+        def is_free(start: int, end: int) -> bool:
+            return all(end <= s or start >= e for s, e in occupied_ranges)
+
+        hits: list[tuple[int, int, str]] = []
+        for m in CJK_RUN_RE.finditer(norm_text):
+            run_start, run_end = m.start(), m.end()
+            for pos in range(run_start, run_end):
+                if norm_text[pos] not in SUSPECTED_REAGENT_SUFFIX_CHARS:
+                    continue
+                # Emit only the last char of a morpheme cluster (苯酚->酚, 硫酸盐->盐).
+                if pos + 1 < run_end and norm_text[pos + 1] in SUSPECTED_REAGENT_SUFFIX_CHARS:
+                    continue
+                if not is_free(pos, pos + 1):
+                    continue
+                # Surface: up to 4 CJK chars ending at the chemical morpheme.
+                surf_start = max(run_start, pos - 3)
+                while surf_start < pos and not is_free(surf_start, surf_start + 1):
+                    surf_start += 1
+                surface = norm_text[surf_start : pos + 1]
+                if surface:
+                    hits.append((surf_start, pos + 1, surface))
+
+        for m in ASCII_TOKEN_RE.finditer(norm_text):
+            token = m.group(0)
+            if len(token) < 2 or token in NON_REAGENT_ASCII_STOPLIST:
+                continue
+            if not is_free(m.start(), m.end()):
+                continue
+            hits.append((m.start(), m.end(), token))
+
+        # Drop narrow hits fully contained inside a wider neighboring hit.
+        hits = [
+            (s, e, surface)
+            for s, e, surface in hits
+            if not any(os_ <= s and e <= oe_ and (os_, oe_) != (s, e) for os_, oe_, _ in hits)
+        ]
+        hits.sort(key=lambda item: (item[0], item[1]))
+        return hits
+
     def tokenize(self, raw_text: str) -> PoreTokenResult:
         """Extract byte-aligned pore sizes, diameters, polymers, and solvent mentions."""
         if not raw_text or not raw_text.strip():
@@ -262,6 +332,7 @@ class MicronLexer:
         pore_values: list[float] = []
         diameter_values: list[float] = []
         occupied_ranges: list[tuple[int, int]] = []
+        all_span_ranges: list[tuple[int, int]] = []
 
         for m in sci_direct_re.finditer(norm_raw):
             coeff = float(m.group(1))
@@ -291,10 +362,13 @@ class MicronLexer:
                 )
             )
 
+        all_span_ranges.extend(occupied_ranges)
+
         for m in NANOMETER_PORE_RE.finditer(norm_raw):
             nm_val = float(m.group(1))
             um_val = round(nm_val / 1000.0, 6)
             pore_values.append(um_val)
+            all_span_ranges.append((m.start(), m.end()))
             spans.append(
                 self._project_span(
                     raw_text, raw_bytes, m.start(), m.end(),
@@ -307,6 +381,7 @@ class MicronLexer:
             mesh_num = int(m.group(1))
             um_val = self.mesh_to_micron.get(mesh_num, round(15000.0 / max(1, mesh_num), 2))
             pore_values.append(um_val)
+            all_span_ranges.append((m.start(), m.end()))
             spans.append(
                 self._project_span(
                     raw_text, raw_bytes, m.start(), m.end(),
@@ -318,6 +393,7 @@ class MicronLexer:
         for m in DIAMETER_MM_RE.finditer(norm_raw):
             mm_val = round(float(m.group(1)), 3)
             diameter_values.append(mm_val)
+            all_span_ranges.append((m.start(), m.end()))
             spans.append(
                 self._project_span(
                     raw_text, raw_bytes, m.start(), m.end(),
@@ -330,6 +406,7 @@ class MicronLexer:
         for s_idx, e_idx, canon in self._find_keyword_spans(norm_raw, self.polymer_lookup, "POLYMER"):
             if canon not in polymers:
                 polymers.append(canon)
+            all_span_ranges.append((s_idx, e_idx))
             spans.append(
                 self._project_span(
                     raw_text, raw_bytes, s_idx, e_idx,
@@ -342,6 +419,7 @@ class MicronLexer:
         for s_idx, e_idx, canon in self._find_keyword_spans(norm_raw, self.solvent_lookup, "SOLVENT"):
             if canon not in solvent_terms:
                 solvent_terms.append(canon)
+            all_span_ranges.append((s_idx, e_idx))
             spans.append(
                 self._project_span(
                     raw_text, raw_bytes, s_idx, e_idx,
@@ -355,6 +433,7 @@ class MicronLexer:
             idx = norm_raw.find(kw)
             if idx != -1:
                 device_hits += 1
+                all_span_ranges.append((idx, idx + len(kw)))
                 spans.append(
                     self._project_span(
                         raw_text, raw_bytes, idx, idx + len(kw),
@@ -364,6 +443,18 @@ class MicronLexer:
                 )
 
         penalty_hits = sum(1 for kw in NON_FILTER_PENALTY_KEYWORDS if kw in norm_raw)
+
+        suspected_reagents: list[str] = []
+        for s_idx, e_idx, surface in self._find_suspected_reagents(norm_raw, all_span_ranges):
+            if surface not in suspected_reagents:
+                suspected_reagents.append(surface)
+            spans.append(
+                self._project_span(
+                    raw_text, raw_bytes, s_idx, e_idx,
+                    norm_to_raw_char, char_b_starts, char_b_ends,
+                    "SUSPECTED_REAGENT", surface, None,
+                )
+            )
         hydro_hint = None
         if "亲水" in norm_raw or "hydrophilic" in norm_raw:
             hydro_hint = "HYDROPHILIC"
@@ -401,6 +492,7 @@ class MicronLexer:
             polymers=tuple(polymers),
             hydrophilicity_hint=hydro_hint,
             solvent_terms=tuple(solvent_terms),
+            suspected_reagents=tuple(suspected_reagents),
             sterile_requested=sterile_requested,
             is_empty_or_whitespace=False,
             membrane_signal_score=signal,

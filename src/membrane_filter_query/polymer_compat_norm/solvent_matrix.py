@@ -97,7 +97,10 @@ class SolventMatrixResolver:
     ) -> PolymerCompatResult:
         """Evaluate all polymer-solvent combinations and derive safe polymer targets."""
         target_polymers = polymers if polymers else ("PTFE",)
-        target_solvents = solvents if solvents else ("WATER_HPLC",)
+        # Only explicitly stated media take part in the judgment: an unstated
+        # medium must not silently default to aqueous (排序失真), and an
+        # unrecognized reagent must not be misread as pure water.
+        target_solvents = solvents
         profiles = [self.classify_solvent(s) for s in target_solvents]
         solvent_classes = tuple(dict.fromkeys(p.solvent_class for p in profiles))
         has_unknown = unknown_solvent_hint or any(p.solvent_class == "UNKNOWN" for p in profiles)
@@ -145,4 +148,5 @@ class SolventMatrixResolver:
             normalized_polymers=tuple(recommended_polys),
             forbidden_polymers=tuple(forbidden_polys),
             has_unknown_solvent=has_unknown,
+            medium_specified=bool(target_solvents),
         )

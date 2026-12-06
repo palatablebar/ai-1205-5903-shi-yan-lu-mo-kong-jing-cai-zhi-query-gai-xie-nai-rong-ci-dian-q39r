@@ -103,6 +103,7 @@ class AcidSwellBlockerService:
                 approved_candidate_ids=cached.approved_candidate_ids,
                 blocked_candidate_ids=cached.blocked_candidate_ids,
                 inhibition_sheet=cached.inhibition_sheet,
+                medium_blocked_polymers=cached.medium_blocked_polymers,
             )
 
         decision = self._guard.filter_candidates(

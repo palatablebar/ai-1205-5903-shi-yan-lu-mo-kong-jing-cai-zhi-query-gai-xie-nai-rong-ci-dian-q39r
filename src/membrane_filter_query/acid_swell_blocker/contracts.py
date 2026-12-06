@@ -92,6 +92,7 @@ class SwellBlockDecision:
     approved_candidate_ids: tuple[str, ...]
     blocked_candidate_ids: tuple[str, ...]
     inhibition_sheet: SwellInhibitionSheet
+    medium_blocked_polymers: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, object]:
         """Serialize swell block decision."""
@@ -102,4 +103,5 @@ class SwellBlockDecision:
             "approved_candidate_ids": list(self.approved_candidate_ids),
             "blocked_candidate_ids": list(self.blocked_candidate_ids),
             "inhibition_sheet": self.inhibition_sheet.to_dict(),
+            "medium_blocked_polymers": list(self.medium_blocked_polymers),
         }

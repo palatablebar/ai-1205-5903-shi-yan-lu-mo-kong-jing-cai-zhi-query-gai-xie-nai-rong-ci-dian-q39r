@@ -84,6 +84,27 @@ class TestPoreSizeTokenizer(unittest.TestCase):
         self.assertFalse(res.is_empty_or_whitespace)
         self.assertLess(res.membrane_signal_score, 0.25)
 
+    def test_suspected_reagent_detects_unregistered_chemicals(self) -> None:
+        """Dictionary-missing reagents (氯仿/醋酐/xyz-999) are flagged, not skipped."""
+        res = self.svc.tokenize("0.22μm 滤膜 25mm 氯仿")
+        self.assertIn("氯仿", res.suspected_reagents)
+        self.assertEqual(res.solvent_terms, ())
+        self.assertTrue(self.svc.verify_byte_alignment("0.22μm 滤膜 25mm 氯仿", res.spans))
+
+        res_ascii = self.svc.tokenize("0.22μm 尼龙 神秘未知溶剂XYZ-999")
+        self.assertIn("xyz-999", res_ascii.suspected_reagents)
+
+    def test_suspected_reagent_ignores_units_devices_and_known_terms(self) -> None:
+        """Units, device wording, and recognized terms never trigger reagent suspicion."""
+        for query in (
+            "50ml 聚丙烯离心管 带刻度",
+            "1000ul 移液器吸头 低吸附盒装",
+            "0.45μm 针头滤器 乙酸乙酯 能否用0.22μm替代",
+            "400目 聚丙烯 25mm 粗滤",
+        ):
+            res = self.svc.tokenize(query)
+            self.assertEqual(res.suspected_reagents, (), msg=query)
+
 
 if __name__ == "__main__":
     unittest.main()

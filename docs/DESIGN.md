@@ -52,6 +52,7 @@ core/filter_wal_store.py (SQLite WAL + BEGIN IMMEDIATE CAS + atomic_write_json)
 | 多字节混排与偏移映射保真 | 全角数字/上标与希腊字母 μ/µ 混写；直觉处理易导致：归一化后切片回原文发生字节 Offset 错位 | 逐字符建立归一化到原始字符与 UTF-8 字节起止表 | `src/membrane_filter_query/pore_size_tokenizer/micron_lexer.py:170` | `tests/test_pore_size_tokenizer.py::TestPoreSizeTokenizer::test_byte_offset_multibyte_fullwidth` |
 | 束搜索预算与合法序列约束 | 大孔径 0.45μm 查询夹带除菌级 0.22μm 词；直觉处理易导致：束搜索向 0.22μm 反向放宽导致错误替换 | 在束搜索转移门限处硬性裁剪跨除菌边界改写并记录原因码 | `src/membrane_filter_query/solvent_alias_net/alias_lattice.py:161` | `tests/test_solvent_alias_net.py::TestSolventAliasNet::test_beam_search_blocks_sterile_reverse_relaxation` |
 | 版本与参数变更缓存自动失效 | 热生效发布或回滚后下游继续命中旧缓存；直觉处理易导致：别名展开与溶胀阻断仍返回旧版词典结论 | 发布与回滚即时向 M3/M4/M7 广播 config_hash 并清空旧缓存 | `src/membrane_filter_query/filter_dict_release/service.py:33` | `tests/test_end_to_end.py::TestEndToEnd::test_hot_release_config_hash_propagation` |
+| 介质缺失与未登录试剂的排序失真 | 未写介质默认按水相加分、未登录试剂（如氯仿）被跳过而当纯水；直觉处理易导致：榜单不反映输入介质且可用滤膜被误排 | 疑似试剂经化学语素识别后以 UNKNOWN_SOLVENT 参与耐溶判定（同句已有介质也叠加）；仅明示水相才按水相判定加分；溶解/降解/禁配材质硬过滤不入榜 | `src/membrane_filter_query/pore_size_tokenizer/micron_lexer.py:252` `src/membrane_filter_query/polymer_compat_norm/solvent_matrix.py:103` `src/membrane_filter_query/filtrate_rank_scorer/filtrate_ranker.py:162` | `tests/test_end_to_end.py::TestEndToEnd::test_medium_aware_ranking_reflects_input_solvent` |
 
 ## 4. 核心不变式与一致性约束
 

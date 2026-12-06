@@ -126,6 +126,34 @@ class TestFiltrateRankScorer(unittest.TestCase):
         self.assertTrue(res.is_ood)
         self.assertEqual(res.ood_reason, "EMPTY_QUERY_GUARD")
 
+    def test_medium_incompatible_polymers_excluded_from_ranking(self) -> None:
+        """Materials ruled DISSOLVE/DEGRADE/FORBIDDEN for the medium never enter the list."""
+        tok = self.tokenizer.tokenize("0.45μm 滤膜 丙酮")
+        cmp = self.compat.normalize(tok)
+        exp = self.alias_svc.expand_and_rewrite(tok, cmp)
+        swl = self.blocker.evaluate(tok, cmp, exp)
+        self.assertIn("MCE", swl.medium_blocked_polymers)
+        res = self.scorer.score_and_rank(tok, cmp, exp, swl)
+        self.assertFalse(res.is_ood)
+        ranked_ids = [item.sku_id for item in res.ranked_skus]
+        self.assertNotIn("SKU-MCE-045", ranked_ids)
+        self.assertEqual(res.ranked_skus[0].sku_id, "SKU-PTFE-045")
+
+    def test_no_medium_query_ranks_by_specs_without_solvent_bias(self) -> None:
+        """Unstated medium skips solvent scoring but still ranks by pore/diameter."""
+        tok = self.tokenizer.tokenize("0.22μm PES 33mm")
+        cmp = self.compat.normalize(tok)
+        self.assertEqual(cmp.solvents, ())
+        exp = self.alias_svc.expand_and_rewrite(tok, cmp)
+        swl = self.blocker.evaluate(tok, cmp, exp)
+        res = self.scorer.score_and_rank(tok, cmp, exp, swl)
+        self.assertFalse(res.is_ood)
+        self.assertGreater(len(res.ranked_skus), 0)
+        self.assertEqual(res.ranked_skus[0].sku_id, "SKU-PES-022")
+        for item in res.ranked_skus:
+            self.assertNotIn("SOLVENT_RATED_SAFE", item.match_reasons)
+            self.assertNotIn("SOLVENT_UNRATED", item.match_reasons)
+
 
 if __name__ == "__main__":
     unittest.main()

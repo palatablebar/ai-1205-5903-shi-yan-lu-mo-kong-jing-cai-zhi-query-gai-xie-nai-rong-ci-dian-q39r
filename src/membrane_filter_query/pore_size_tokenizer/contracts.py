@@ -13,7 +13,7 @@ class PoreNormalizationError(ValueError):
 class MicronSpan:
     """Single extracted token with exact raw UTF-8 byte and character offsets."""
 
-    kind: str  # PORE_UM | DIAMETER_MM | POLYMER | SOLVENT | FILTER_DEVICE | MESH
+    kind: str  # PORE_UM | DIAMETER_MM | POLYMER | SOLVENT | FILTER_DEVICE | MESH | SUSPECTED_REAGENT
     normalized_value: str
     numeric_value: float | None
     raw_surface: str
@@ -72,6 +72,7 @@ class PoreTokenResult:
     polymers: tuple[str, ...] = field(default_factory=tuple)
     hydrophilicity_hint: str | None = None
     solvent_terms: tuple[str, ...] = field(default_factory=tuple)
+    suspected_reagents: tuple[str, ...] = field(default_factory=tuple)
     sterile_requested: bool = False
     is_empty_or_whitespace: bool = False
     membrane_signal_score: float = 0.0
@@ -96,6 +97,7 @@ class PoreTokenResult:
             "polymers": list(self.polymers),
             "hydrophilicity_hint": self.hydrophilicity_hint,
             "solvent_terms": list(self.solvent_terms),
+            "suspected_reagents": list(self.suspected_reagents),
             "sterile_requested": self.sterile_requested,
             "is_empty_or_whitespace": self.is_empty_or_whitespace,
             "membrane_signal_score": round(self.membrane_signal_score, 4),

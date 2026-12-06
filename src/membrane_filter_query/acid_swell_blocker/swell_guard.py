@@ -43,6 +43,25 @@ class SwellGuard:
         """Return total loaded swell guard rules."""
         return len(self._rules)
 
+    def polymers_conflicting_with(self, solvents: tuple[str, ...]) -> tuple[str, ...]:
+        """Return every rule-indexed polymer that swells/dissolves/degrades in the media.
+
+        Unlike the inhibition sheet (requested polymers only), this scans the whole
+        rule index so the ranking stage can keep any incompatible material off the
+        list, even when the query never named that polymer.
+        """
+        if not solvents:
+            return ()
+        media = {s.strip().upper() for s in solvents}
+        blocked: list[str] = []
+        for rule in self._rules:
+            poly = rule.polymer.strip().upper()
+            if poly in blocked:
+                continue
+            if any(solv.strip().upper() in media for solv in rule.solvents):
+                blocked.append(poly)
+        return tuple(blocked)
+
     def inspect_pairs(
         self,
         polymers: tuple[str, ...],
@@ -133,4 +152,5 @@ class SwellGuard:
             approved_candidate_ids=tuple(approved_ids),
             blocked_candidate_ids=tuple(blocked_ids),
             inhibition_sheet=sheet,
+            medium_blocked_polymers=self.polymers_conflicting_with(solvents),
         )

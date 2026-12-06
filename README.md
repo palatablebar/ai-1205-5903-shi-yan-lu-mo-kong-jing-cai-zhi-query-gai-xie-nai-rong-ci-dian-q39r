@@ -7,10 +7,10 @@
 ## 核心能力
 
 - **孔径/材质/溶剂字节级分词 (`pore_size_tokenizer`)**：切分 `0.22μm`、`0.45um`、`400目`、`1.0×10⁻⁷m`、`13mm/25mm/33mm/47mm` 与全角/上标/希腊字母混写词，精确保持 UTF-8 字节级与字符级 Offset 映射。
-- **材质耐溶优先级矩阵 (`polymer_compat_norm`)**：对 PTFE、PVDF、Nylon66、PES、MCE、CA 与强酸、酮、酯、极性非质子溶剂建立显式 `(priority, specificity, rule_id)` 全序规范，规则乱序或反转加载结果保持严格一致。
+- **材质耐溶优先级矩阵 (`polymer_compat_norm`)**：对 PTFE、PVDF、Nylon66、PES、MCE、CA 与强酸、酮、酯、极性非质子溶剂建立显式 `(priority, specificity, rule_id)` 全序规范，规则乱序或反转加载结果保持严格一致。词典未收录的疑似试剂（化学语素识别，如 `氯仿`、`醋酐`）以 `UNKNOWN_SOLVENT` 参与耐溶判定，即使同句已有已识别介质；未写介质不默认水相。
 - **溶剂俗名图破环与受限束搜索 (`solvent_alias_net`)**：基于 Tarjan SCC 对溶剂俗名环（如 `丙酮 <-> 阿西酮 <-> dmk <-> acetone`）进行强连通分量收缩；受限束搜索禁止 `0.45μm` 等大孔径向 `0.22μm` 除菌级反向放宽错代，并绑定 `config_hash`。
 - **溶胀失效禁配单 (`acid_swell_blocker`)**：输出溶胀率、析出物风险与安全替代材质（如 MCE 过滤酮类自动拦截并改写至 PTFE），随热生效词典同步刷新。
-- **极值平移 Softmax 与能量 OOD 拒识 (`filtrate_rank_scorer`)**：对 `±500` 及更高极端 logits 稳定归一，利用 Helmholtz 自由能对离心管、移液器吸头等非滤膜耗材执行 OOD 拒识。
+- **极值平移 Softmax 与能量 OOD 拒识 (`filtrate_rank_scorer`)**：对 `±500` 及更高极端 logits 稳定归一，利用 Helmholtz 自由能对离心管、移液器吸头等非滤膜耗材执行 OOD 拒识。榜单先按识别介质做耐溶硬过滤（判为溶解/降解/禁配的材质不得入榜），仅明示水相才按水相加分，再按孔径/直径规格排序。
 - **WAL 乐观锁热生效与多模块联动 (`filter_dict_release`, `filter_query_trail`)**：基于 SQLite WAL + `BEGIN IMMEDIATE` 实现版本乐观锁发布与回滚，同步广播 `config_hash` 驱动下游缓存立即失效，并支持原子 JSON 快照导出。
 
 ## 目录结构

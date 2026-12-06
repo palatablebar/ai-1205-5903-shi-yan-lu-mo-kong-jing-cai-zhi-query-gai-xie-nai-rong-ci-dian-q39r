@@ -46,6 +46,37 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(top_sku["polymer"], "PTFE")
         self.assertEqual(top_sku["pore_um"], 0.22)
 
+    def test_medium_aware_ranking_reflects_input_solvent(self) -> None:
+        """Ranking honors stated media: incompatible materials excluded, no water default."""
+        # Identified acetone excludes every dissolve/degrade/swell-blocked material.
+        res = self.runtime.process_query("0.45μm 滤膜 丙酮", top_k=12)
+        self.assertEqual(res["compatibility"]["solvents"], ["ACETONE"])
+        blocked = set(res["swell_inhibition"]["medium_blocked_polymers"])
+        self.assertTrue({"MCE", "CA", "PES", "PVDF"} <= blocked)
+        self.assertGreater(len(res["ranking"]["ranked_skus"]), 0)
+        for sku in res["ranking"]["ranked_skus"]:
+            self.assertNotIn(sku["polymer"], blocked)
+
+        # Dictionary-missing chloroform joins the judgment as UNKNOWN_SOLVENT,
+        # instead of being silently skipped and misread as pure water.
+        res_chcl3 = self.runtime.process_query("0.22μm 滤膜 25mm 氯仿")
+        self.assertIn("氯仿", res_chcl3["tokens"]["suspected_reagents"])
+        self.assertEqual(res_chcl3["compatibility"]["solvents"], ["UNKNOWN_SOLVENT"])
+        self.assertTrue(res_chcl3["compatibility"]["has_unknown_solvent"])
+        self.assertNotIn("WATER_HPLC", res_chcl3["compatibility"]["solvents"])
+
+        # Suspected reagent participates even beside an identified aqueous medium.
+        res_mix = self.runtime.process_query("0.22μm 尼龙 缓冲液 氯仿")
+        self.assertIn("WATER_HPLC", res_mix["compatibility"]["solvents"])
+        self.assertIn("UNKNOWN_SOLVENT", res_mix["compatibility"]["solvents"])
+
+        # Unstated medium: no implicit aqueous judgment, specs still rankable.
+        res_none = self.runtime.process_query("0.22μm 滤膜 25mm")
+        self.assertEqual(res_none["compatibility"]["solvents"], [])
+        self.assertFalse(res_none["compatibility"]["medium_specified"])
+        self.assertFalse(res_none["ranking"]["is_ood"])
+        self.assertGreater(len(res_none["ranking"]["ranked_skus"]), 0)
+
     def test_hot_release_config_hash_propagation(self) -> None:
         """Hot release propagates config_hash across 3 modules and alters query result."""
         v1_state = self.runtime.release_service.get_active_state()

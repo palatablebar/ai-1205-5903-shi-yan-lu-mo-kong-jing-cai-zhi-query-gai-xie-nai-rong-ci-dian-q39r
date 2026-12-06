@@ -86,10 +86,9 @@ class FiltrateRanker:
             if c.candidate_id in set(swell.approved_candidate_ids)
         }
 
-        if sku.polymer in blocked_polys:
-            logit -= 5.0
-            reasons.append("POLYMER_SWELL_BLOCKED")
-        elif sku.polymer in safe_replacements and blocked_polys:
+        # Medium-incompatible polymers never reach this scorer: rank() excludes any
+        # SKU whose material was judged DISSOLVE/DEGRADE/FORBIDDEN for the media.
+        if sku.polymer in safe_replacements and blocked_polys:
             logit += 2.8
             reasons.append("SAFE_REPLACEMENT_POLYMER")
         elif sku.polymer in approved_polys or sku.polymer in compat.normalized_polymers:
@@ -158,10 +157,29 @@ class FiltrateRanker:
                 ranked_skus=(),
             )
 
+        # Judge medium compatibility before ranking: any material ruled DISSOLVE,
+        # DEGRADE, or FORBIDDEN for the identified media must not enter the list.
+        medium_excluded = set(swell.medium_blocked_polymers) | set(compat.forbidden_polymers)
+
         scored: list[tuple[MembraneSkuSpec, float, list[str]]] = []
         for sku in self._catalog:
+            if sku.polymer in medium_excluded:
+                continue
             logit, reasons = self._score_sku(sku, tokens, compat, expansion, swell)
             scored.append((sku, logit, reasons))
+
+        if not scored and medium_excluded:
+            # Every catalog material is incompatible with the stated media: return
+            # an empty list (the swell sheet explains why) instead of misranking.
+            return RankScoreResult(
+                is_ood=False,
+                ood_reason=None,
+                energy_score=10.0,
+                energy_threshold=self.ood_energy_threshold,
+                membrane_signal_score=tokens.membrane_signal_score,
+                temperature=self.temperature,
+                ranked_skus=(),
+            )
 
         logits = [item[1] for item in scored]
         energy = compute_helmholtz_energy(logits, temperature=self.temperature)

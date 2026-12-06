@@ -108,6 +108,28 @@ class TestPolymerCompatNorm(unittest.TestCase):
         self.assertEqual(res.overall_verdict, "FORBIDDEN")
         self.assertEqual(res.verdicts[0].matched_rule_id, "R-PES-DMSO")
 
+    def test_no_medium_no_implicit_aqueous_default(self) -> None:
+        """Unstated medium stays empty instead of defaulting to WATER_HPLC."""
+        svc = PolymerCompatNormService(self.rules)
+        tok = self.tokenizer.tokenize("0.22μm 尼龙66")
+        res = svc.normalize(tok)
+        self.assertEqual(res.solvents, ())
+        self.assertFalse(res.medium_specified)
+        self.assertFalse(res.has_unknown_solvent)
+        self.assertEqual(res.solvent_classes, ())
+
+    def test_suspected_reagent_joins_identified_medium(self) -> None:
+        """Unregistered suspected reagent joins resistance check beside known media."""
+        svc = PolymerCompatNormService(self.rules)
+        tok = self.tokenizer.tokenize("0.22μm 尼龙66 缓冲液 氯仿")
+        res = svc.normalize(tok)
+        self.assertIn("WATER_HPLC", res.solvents)
+        self.assertIn("UNKNOWN_SOLVENT", res.solvents)
+        self.assertTrue(res.medium_specified)
+        self.assertTrue(res.has_unknown_solvent)
+        self.assertEqual(res.overall_verdict, "CONDITIONAL")
+        self.assertIn("PTFE", res.normalized_polymers)
+
 
 if __name__ == "__main__":
     unittest.main()

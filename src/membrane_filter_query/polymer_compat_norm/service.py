@@ -57,10 +57,13 @@ class PolymerCompatNormService:
         unknown_hint = any(
             marker in tokens.normalized_query for marker in UNKNOWN_SOLVENT_MARKERS
         )
-        if not combined_solvents and unknown_hint:
-            combined_solvents = ("UNKNOWN_SOLVENT",)
+        # Dictionary-missing suspected reagents must still join the resistance
+        # judgment even when the same sentence already has identified media;
+        # silently dropping them would misread e.g. chloroform as pure water.
+        if (unknown_hint or tokens.suspected_reagents) and "UNKNOWN_SOLVENT" not in combined_solvents:
+            combined_solvents = (*combined_solvents, "UNKNOWN_SOLVENT")
         return self._resolver.resolve(
             polymers=tokens.polymers,
             solvents=combined_solvents,
-            unknown_solvent_hint=unknown_hint,
+            unknown_solvent_hint=unknown_hint or bool(tokens.suspected_reagents),
         )
